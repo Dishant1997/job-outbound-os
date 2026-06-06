@@ -1,0 +1,660 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  user
+  admin
+}
+
+enum RemotePreference {
+  REMOTE
+  HYBRID
+  ONSITE
+}
+
+enum ResumeStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum ResumeParsingStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id              String           @id @default(cuid())
+  clerkId         String           @unique
+  email           String           @unique
+  name            String?
+  role            UserRole         @default(user)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  profile         Profile?
+  resumes         Resume[]
+  resumeVersions  ResumeVersion[]
+  jobMatches      JobMatch[]
+  contacts        Contact[]
+  contactDiscoverySessions ContactDiscoverySession[]
+  templates       Template[]
+  generatedDrafts GeneratedDraft[]
+  campaigns       Campaign[]
+  campaignTargets CampaignTarget[]
+  messages        Message[]
+  applications    Application[]
+}
+
+model Resume {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  isPrimary   Boolean      @default(false)
+  status      ResumeStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  versions    ResumeVersion[]
+  jobMatches  JobMatch[]
+  generatedDrafts GeneratedDraft[]
+  campaignTargets CampaignTarget[]
+  messages        Message[]
+  applications    Application[]
+
+  @@index([userId])
+  @@index([userId, isPrimary])
+}
+
+model ResumeVersion {
+  id              String              @id @default(cuid())
+  resumeId        String
+  resume          Resume              @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  versionNumber   Int
+  fileName        String
+  fileUrl         String
+  /// Relative path under RESUME_UPLOAD_DIR for locally stored files (null when fileUrl is external only).
+  storageKey      String?
+  fileType        String
+  fileSize        Int?
+  rawText         String?
+  parsedJson      Json?
+  summary         String?
+  embeddingRef    String?
+  parsingStatus   ResumeParsingStatus @default(PENDING)
+  isActive        Boolean             @default(true)
+  createdAt       DateTime            @default(now())
+
+  @@unique([resumeId, versionNumber])
+  @@index([userId])
+  @@index([resumeId])
+  @@index([parsingStatus])
+  @@index([createdAt])
+  jobMatches JobMatch[]
+  generatedDrafts GeneratedDraft[]
+  campaignTargets CampaignTarget[]
+  messages        Message[]
+  applications    Application[]
+}
+
+enum JobStatus {
+  ACTIVE
+  EXPIRED
+  ARCHIVED
+}
+
+enum JobRemoteType {
+  REMOTE
+  HYBRID
+  ONSITE
+  UNKNOWN
+}
+
+enum JobMatchRecommendation {
+  APPLY
+  OUTREACH
+  APPLY_AND_OUTREACH
+  SKIP
+}
+
+enum JobMatchStatus {
+  NEW
+  VIEWED
+  SAVED
+  ARCHIVED
+}
+
+/// Normalized job record (system-wide). Users see jobs through `JobMatch`.
+model Job {
+  id               String         @id @default(cuid())
+  source           String
+  sourceJobId      String?
+  sourceUrl        String
+  normalizedHash   String         @unique
+  companyName      String
+  companyDomain    String?
+  title            String
+  location         String?
+  remoteType       JobRemoteType
+  employmentType   String?
+  salaryMin        Int?
+  salaryMax        Int?
+  salaryCurrency   String?        @default("USD")
+  descriptionRaw   String
+  descriptionClean String?
+  jobSummaryJson   Json?
+  postedAt         DateTime?
+  discoveredAt     DateTime       @default(now())
+  expiresAt        DateTime?
+  status           JobStatus      @default(ACTIVE)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  jobMatches       JobMatch[]
+  contacts         Contact[]
+  contactDiscoverySessions ContactDiscoverySession[]
+  generatedDrafts GeneratedDraft[]
+  campaignTargets          CampaignTarget[]
+  messages                 Message[]
+  applications             Application[]
+
+  @@index([companyName])
+  @@index([title])
+  @@index([status])
+  @@index([discoveredAt])
+  @@index([source, sourceJobId])
+}
+
+/// Per-user, per-resume-version match to a job (reproducible scoring).
+model JobMatch {
+  id                       String                   @id @default(cuid())
+  userId                   String
+  user                     User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId                    String
+  job                      Job                      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  resumeId                 String
+  resume                   Resume                   @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  resumeVersionId          String
+  resumeVersion            ResumeVersion            @relation(fields: [resumeVersionId], references: [id], onDelete: Cascade)
+  semanticScore            Int
+  rulesScore               Int
+  outreachOpportunityScore Int
+  finalScore               Int
+  fitSummary               String?
+  gapsSummary              String?
+  recommendation         JobMatchRecommendation
+  status                   JobMatchStatus           @default(NEW)
+  matchedAt                DateTime                 @default(now())
+  createdAt                DateTime                 @default(now())
+  updatedAt                DateTime                 @updatedAt
+
+  @@unique([userId, jobId, resumeVersionId])
+  @@index([userId, finalScore])
+  @@index([userId, status])
+  @@index([jobId])
+  @@index([matchedAt])
+}
+
+enum ContactType {
+  RECRUITER
+  HIRING_MANAGER
+  TEAM_MEMBER
+  FOUNDER
+  ALUMNI
+  OTHER
+}
+
+enum ContactEnrichmentStatus {
+  NOT_STARTED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum EmailVerificationStatus {
+  UNKNOWN
+  UNVERIFIED
+  VERIFIED
+  INVALID
+}
+
+enum ContactSource {
+  HEURISTIC
+  MANUAL
+  IMPORT
+}
+
+enum LinkedInWorkflowStatus {
+  NONE
+  INVITE_SENT
+  ACCEPTED
+  REPLIED
+}
+
+enum ContactDiscoverySessionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+/// Discovered person; scoped to a user (tenant) and optionally linked to a job.
+model Contact {
+  id                       String                   @id @default(cuid())
+  userId                   String
+  user                     User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId                    String?
+  job                      Job?                     @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  companyName              String
+  companyDomain            String?
+  fullName                 String
+  firstName                String?
+  lastName                 String?
+  title                    String?
+  email                    String?
+  emailVerificationStatus  EmailVerificationStatus  @default(UNKNOWN)
+  linkedinUrl              String?
+  profileUrl               String?
+  source                   ContactSource
+  sourceRef                String?
+  contactType              ContactType
+  seniorityLevel           String?
+  relevanceScore           Int?
+  reachabilityScore        Int?
+  confidenceScore          Int
+  enrichmentStatus         ContactEnrichmentStatus  @default(NOT_STARTED)
+  linkedinWorkflowStatus   LinkedInWorkflowStatus   @default(NONE)
+  linkedinLastNoteAt       DateTime?
+  createdAt                DateTime                 @default(now())
+  updatedAt                DateTime                 @updatedAt
+  contexts                 ContactContext[]
+
+  @@index([userId])
+  @@index([jobId])
+  @@index([companyName])
+  @@index([fullName])
+  @@index([contactType])
+  @@index([confidenceScore])
+  @@index([enrichmentStatus])
+  generatedDrafts GeneratedDraft[]
+  campaignTargets CampaignTarget[]
+  messages        Message[]
+}
+
+model ContactContext {
+  id                      String   @id @default(cuid())
+  contactId               String
+  contact                 Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  summary                 String?
+  currentRole             String?
+  professionalBackground  String?
+  publicSignalsJson       Json?
+  sharedContextJson       Json?
+  companyContextJson      Json?
+  freshnessScore          Int?
+  source                  String
+  fetchedAt               DateTime @default(now())
+  createdAt               DateTime @default(now())
+
+  @@index([contactId])
+  @@index([fetchedAt])
+}
+
+model ContactDiscoverySession {
+  id           String                        @id @default(cuid())
+  userId       String
+  user         User                          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId        String
+  job          Job                           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  status       ContactDiscoverySessionStatus @default(PENDING)
+  errorMessage String?
+  createdAt    DateTime                      @default(now())
+  updatedAt    DateTime                      @updatedAt
+
+  @@index([userId, jobId])
+  @@index([status])
+}
+
+model Profile {
+  id                      String             @id @default(cuid())
+  userId                  String             @unique
+  user                    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  headline                String?
+  targetRoles             String[]           @default([])
+  targetLocations         String[]           @default([])
+  yearsExperience         Int?
+  skillsText              String?
+  industries              String[]           @default([])
+  remotePreferences       RemotePreference[] @default([])
+  workAuthorization       String?
+  visaStatus              String?
+  salaryMin               Int?
+  salaryMax               Int?
+  linkedinUrl             String?
+  portfolioUrl            String?
+  outreachTonePreference  String?
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+}
+
+enum TemplateCategory {
+  COLD_EMAIL
+  FOLLOW_UP
+  REFERRAL
+  NETWORKING
+  APPLICATION_FOLLOWUP
+  LINKEDIN_CONNECT
+  LINKEDIN_FOLLOWUP
+}
+
+enum MessageChannel {
+  EMAIL
+  LINKEDIN
+  MANUAL
+}
+
+enum DraftGenerationMode {
+  TEMPLATE_ONLY
+  AI_ASSISTED
+}
+
+enum GeneratedDraftStatus {
+  DRAFT
+  ARCHIVED
+}
+
+model Template {
+  id               String           @id @default(cuid())
+  userId           String?
+  user             User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name             String
+  category         TemplateCategory
+  channel          MessageChannel
+  subjectTemplate  String?
+  bodyTemplate     String
+  variablesJson    Json?
+  isSystemTemplate Boolean          @default(false)
+  isArchived       Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  drafts           GeneratedDraft[]
+  campaignTargets  CampaignTarget[]
+  messages         Message[]
+
+  @@index([userId])
+  @@index([category])
+  @@index([channel])
+  @@index([isSystemTemplate])
+  @@index([isArchived])
+}
+
+model GeneratedDraft {
+  id                String               @id @default(cuid())
+  userId            String
+  user              User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId             String?
+  job               Job?                 @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  contactId         String?
+  contact           Contact?             @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  templateId        String?
+  template          Template?            @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  resumeId          String?
+  resume            Resume?              @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  resumeVersionId   String?
+  resumeVersion     ResumeVersion?       @relation(fields: [resumeVersionId], references: [id], onDelete: SetNull)
+  channel           MessageChannel
+  subject           String?
+  body              String
+  generationMode    DraftGenerationMode
+  promptVersion     String?
+  status            GeneratedDraftStatus @default(DRAFT)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  @@index([userId])
+  @@index([jobId])
+  @@index([contactId])
+  @@index([status])
+  @@index([createdAt])
+  messages Message[]
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum CampaignSendMode {
+  MANUAL
+  SCHEDULED
+}
+
+enum CampaignTargetStatus {
+  PENDING
+  READY
+  SENT
+  REPLIED
+  SKIPPED
+  FAILED
+  COMPLETED
+}
+
+enum MessageDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum MessageStatus {
+  DRAFT
+  SCHEDULED
+  SENT
+  OPENED
+  REPLIED
+  BOUNCED
+  FAILED
+  CANCELLED
+}
+
+enum MessageProvider {
+  GMAIL
+  MANUAL
+  INTERNAL_STUB
+}
+
+model Campaign {
+  id          String           @id @default(cuid())
+  userId      String
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  channel     MessageChannel
+  status      CampaignStatus   @default(DRAFT)
+  sendMode    CampaignSendMode @default(MANUAL)
+  dailyLimit  Int?
+  timezone    String?
+  startedAt   DateTime?
+  pausedAt    DateTime?
+  completedAt DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  targets     CampaignTarget[]
+  messages    Message[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([channel])
+  @@index([createdAt])
+}
+
+model CampaignTarget {
+  id              String               @id @default(cuid())
+  campaignId      String
+  campaign        Campaign             @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId           String
+  job             Job                  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  contactId       String
+  contact         Contact              @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  resumeId        String?
+  resume          Resume?              @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  resumeVersionId String?
+  resumeVersion   ResumeVersion?       @relation(fields: [resumeVersionId], references: [id], onDelete: SetNull)
+  templateId      String?
+  template        Template?            @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  priority        Int?
+  status          CampaignTargetStatus @default(PENDING)
+  scheduledAt     DateTime?
+  lastActionAt    DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  messages        Message[]
+
+  @@unique([campaignId, jobId, contactId])
+  @@index([userId])
+  @@index([status])
+  @@index([scheduledAt])
+}
+
+model Message {
+  id                String            @id @default(cuid())
+  userId            String
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaignId        String?
+  campaign          Campaign?         @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  campaignTargetId  String?
+  campaignTarget    CampaignTarget?   @relation(fields: [campaignTargetId], references: [id], onDelete: SetNull)
+  jobId             String?
+  job               Job?              @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  contactId         String?
+  contact           Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  templateId        String?
+  template          Template?         @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  generatedDraftId  String?
+  generatedDraft    GeneratedDraft?   @relation(fields: [generatedDraftId], references: [id], onDelete: SetNull)
+  resumeId          String?
+  resume            Resume?           @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  resumeVersionId   String?
+  resumeVersion     ResumeVersion?    @relation(fields: [resumeVersionId], references: [id], onDelete: SetNull)
+  channel           MessageChannel
+  direction         MessageDirection  @default(OUTBOUND)
+  subject           String?
+  body              String
+  provider          MessageProvider
+  providerAccountId String?
+  providerMessageId String?
+  providerThreadId  String?
+  idempotencyKey    String?           @unique
+  status            MessageStatus     @default(SENT)
+  scheduledAt       DateTime?
+  sentAt            DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  events            MessageEvent[]
+
+  @@index([userId])
+  @@index([campaignId])
+  @@index([contactId])
+  @@index([jobId])
+  @@index([status])
+  @@index([sentAt])
+  @@index([generatedDraftId])
+}
+
+model MessageEvent {
+  id               String   @id @default(cuid())
+  messageId        String
+  message          Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  eventType        String
+  eventTime        DateTime @default(now())
+  metadataJson     Json?
+  providerEventId  String?
+  createdAt        DateTime @default(now())
+
+  @@index([messageId])
+  @@index([eventType])
+}
+
+enum ApplicationStatus {
+  SAVED
+  APPLIED
+  IN_PROGRESS
+  REJECTED
+  OFFER
+  WITHDRAWN
+  ARCHIVED
+}
+
+enum ApplicationStage {
+  NONE
+  SCREENING
+  RECRUITER_CALL
+  HIRING_MANAGER
+  TECHNICAL
+  PANEL
+  FINAL
+  OFFER
+  CLOSED
+}
+
+enum ApplicationSource {
+  LINKEDIN
+  INDEED
+  COMPANY_SITE
+  REFERRAL
+  OTHER
+  MANUAL
+}
+
+model Application {
+  id               String             @id @default(cuid())
+  userId           String
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId            String
+  job              Job                @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  resumeId         String?
+  resume           Resume?            @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  resumeVersionId  String?
+  resumeVersion    ResumeVersion?     @relation(fields: [resumeVersionId], references: [id], onDelete: SetNull)
+  source           ApplicationSource
+  status           ApplicationStatus
+  stage            ApplicationStage   @default(NONE)
+  appliedAt        DateTime?
+  notes            String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  events           ApplicationEvent[]
+
+  @@unique([userId, jobId])
+  @@index([userId, status])
+  @@index([userId, stage])
+  @@index([appliedAt])
+  @@index([resumeVersionId])
+}
+
+model ApplicationEvent {
+  id            String              @id @default(cuid())
+  applicationId String
+  application   Application         @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  eventType     String
+  fromStatus    ApplicationStatus?
+  toStatus      ApplicationStatus?
+  notes         String?
+  eventTime     DateTime            @default(now())
+  createdAt     DateTime            @default(now())
+
+  @@index([applicationId])
+  @@index([eventType])
+  @@index([eventTime])
+}

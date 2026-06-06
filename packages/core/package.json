@@ -1,0 +1,25 @@
+{
+  "name": "@job-outbound/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contact-processing": "./src/contacts/contact-service.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@job-outbound/db": "workspace:*",
+    "@job-outbound/integrations": "workspace:*",
+    "@job-outbound/validation": "workspace:*"
+  },
+  "devDependencies": {
+    "@prisma/client": "^6.0.0",
+    "@types/node": "^20",
+    "typescript": "^5.5.4"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "job-outbound-os",
+  "private": true,
+  "packageManager": "pnpm@9.0.0",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "vitest run",
+    "ci:full": "pnpm --filter @job-outbound/db exec prisma generate --schema=./schema.prisma && pnpm typecheck && pnpm test && pnpm exec turbo run build --filter=web",
+    "test:watch": "vitest",
+    "format": "prettier --write .",
+    "db:generate": "dotenv -e .env -- pnpm --filter @job-outbound/db exec prisma generate --schema=./schema.prisma",
+    "db:push": "dotenv -e .env -- pnpm --filter @job-outbound/db exec prisma db push --schema=./schema.prisma",
+    "db:migrate": "dotenv -e .env -- pnpm --filter @job-outbound/db exec prisma migrate dev --schema=./schema.prisma",
+    "db:studio": "dotenv -e .env -- pnpm --filter @job-outbound/db exec prisma studio --schema=./schema.prisma"
+  },
+  "devDependencies": {
+    "dotenv-cli": "^11.0.0",
+    "prettier": "^3.3.3",
+    "turbo": "^2.0.12",
+    "typescript": "^5.5.4",
+    "vitest": "^4.1.4"
+  }
+}
